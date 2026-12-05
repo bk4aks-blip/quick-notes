@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#d97757">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg">
+<title>Quick Notes</title>
+<style>
+:root{--bg:#fafaf7;--sf:#fff;--tx:#1d1d1b;--mu:#6b6b66;--ln:#e6e4dd;--ac:#d97757;--at:#fff;--rd:#b3261e;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#1a1a18;--sf:#242422;--tx:#f1f0ea;--mu:#a09f97;--ln:#3a3a36;--ac:#e08a6d;--at:#1a1a18;--rd:#f2b8b5;color-scheme:dark}}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,Roboto,sans-serif;padding-top:env(safe-area-inset-top,0)}
+#app{max-width:640px;margin:0 auto;height:100%;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:8px;padding:12px 14px 8px}h1{font-size:20px;margin:0;flex:1}
+button{font:inherit;color:var(--tx);background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:8px 12px;cursor:pointer}
+.pr{background:var(--ac);color:var(--at);border-color:var(--ac);font-weight:600}.dg{color:var(--rd)}
+#q{width:calc(100% - 28px);margin:0 14px 8px;padding:10px 12px;border:1px solid var(--ln);border-radius:10px;background:var(--sf);color:var(--tx);font:inherit}
+#list{flex:1;overflow-y:auto;padding:0 14px 90px}
+.n{background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
+.n b,.n span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.n span,.n small{color:var(--mu);font-size:14px}.n small{font-size:12px}
+.em{color:var(--mu);text-align:center;margin-top:48px}
+#fab{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom,0));width:56px;height:56px;border-radius:50%;font-size:28px;padding:0;box-shadow:0 2px 8px #0004}
+.ov{position:fixed;inset:0;display:none;z-index:20}.ov.o{display:flex}
+#ed{background:var(--bg);flex-direction:column;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0)}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 14px;max-width:640px;width:100%;margin:0 auto}#st{flex:1;color:var(--mu);font-size:13px}
+#b{flex:1;max-width:640px;width:100%;margin:0 auto;border:0;outline:0;resize:none;background:transparent;color:var(--tx);font:inherit;padding:6px 16px 16px}
+#mn{background:#0007;align-items:flex-end}
+#sh{background:var(--sf);width:100%;max-width:640px;margin:0 auto;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0))}
+#sh h2{margin:0 0 4px;font-size:18px}#sh p{margin:0 0 12px;color:var(--mu);font-size:14px}#sh button{display:block;width:100%;text-align:left;margin-bottom:8px}
+</style></head><body>
+<div id="app"><header><h1>Quick Notes</h1><span id="sy" style="color:var(--mu);font-size:13px"></span><button id="cl">☁</button></header>
+<input id="q" type="search" placeholder="Search notes"><div id="list"></div></div>
+<button id="fab" class="pr" aria-label="New note">+</button>
+<div id="ed" class="ov"><div class="bar"><button id="bk">← Back</button><span id="st">Saved</span><button id="dl" class="dg">Delete</button></div>
+<textarea id="b" placeholder="Start typing… it saves automatically"></textarea></div>
+<div id="mn" class="ov"><div id="sh"><h2>Cloud sync</h2><p id="info"></p><div id="pb"></div>
+<button id="now" class="pr">Sync now</button><button id="out" class="dg">Disconnect</button><button id="x">Close</button></div></div>
+
+<script>
+/* ===== SETUP: paste the client ID(s) for the cloud(s) you want (see README.md). Leave others empty. ===== */
+const CFG={dropbox:'',onedrive:'',google:''};
+/* ======================================================================================================== */
+const $=i=>document.getElementById(i),KEY='qn.notes',TK='qn.tok',REDIR=location.origin+location.pathname;
+const ls={g:k=>{try{return localStorage.getItem(k)}catch(e){return null}},s:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},d:k=>{try{localStorage.removeItem(k)}catch(e){}}};
+let notes=JSON.parse(ls.g(KEY)||'[]'),cur=null,tm=null,st=null,busy=false;
+const save=()=>ls.s(KEY,JSON.stringify(notes)),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const live=()=>notes.filter(n=>!n.deleted).sort((a,b)=>b.updated-a.updated);
+const lines=n=>(n.body||'').split('\n').filter(x=>x.trim());
+function render(){const q=$('q').value.toLowerCase(),L=$('list');L.textContent='';
+ const it=live().filter(n=>!q||n.body.toLowerCase().includes(q));
+ if(!it.length){const e=document.createElement('div');e.className='em';e.textContent=q?'No matching notes.':'No notes yet. Tap + to write one.';L.appendChild(e);return}
+ it.forEach(n=>{const d=document.createElement('div'),a=document.createElement('b'),s=document.createElement('span'),m=document.createElement('small'),l=lines(n);
+  d.className='n';a.textContent=l[0]?l[0].trim():'Empty note';s.textContent=l.slice(1).join(' ')||' ';m.textContent=new Date(n.updated).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  d.append(a,s,m);d.onclick=()=>open(n.id);L.appendChild(d)})}
+function open(id){cur=notes.find(n=>n.id===id);if(!cur)return;$('b').value=cur.body;$('st').textContent='Saved';$('ed').classList.add('o')}
+function flush(){clearTimeout(tm);if(!cur)return;if($('b').value!==cur.body){cur.body=$('b').value;cur.updated=Date.now();save();queueSync()}$('st').textContent='Saved'}
+function close(){flush();if(cur&&!cur.body.trim()){cur.deleted=true;cur.updated=Date.now();save()}cur=null;$('ed').classList.remove('o');render()}
+$('b').oninput=()=>{$('st').textContent='Saving…';clearTimeout(tm);tm=setTimeout(flush,400)};
+addEventListener('pagehide',flush);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flush();else sync()});
+$('bk').onclick=close;$('q').oninput=render;
+$('fab').onclick=()=>{const n={id:uid(),body:'',updated:Date.now()};notes.push(n);save();open(n.id);$('b').focus()};
+$('dl').onclick=()=>{if(!cur)return;if($('dl').dataset.s){cur.deleted=true;cur.body='';cur.updated=Date.now();save();cur=null;delete $('dl').dataset.s;$('dl').textContent='Delete';$('ed').classList.remove('o');render();queueSync();return}
+ $('dl').dataset.s=1;$('dl').textContent='Tap again to confirm';setTimeout(()=>{delete $('dl').dataset.s;$('dl').textContent='Delete'},2500)};
+
+/* ---------- cloud ---------- */
+const OA={
+ dropbox:{name:'Dropbox',auth:'https://www.dropbox.com/oauth2/authorize',tok:'https://api.dropboxapi.com/oauth2/token',extra:{token_access_type:'offline'}},
+ onedrive:{name:'OneDrive',auth:'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',tok:'https://login.microsoftonline.com/common/oauth2/v2.0/token',scope:'Files.ReadWrite.AppFolder offline_access',extra:{}}};
+const b64=a=>btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const T=()=>JSON.parse(ls.g(TK)||'null');
+async function login(p){
+ if(p==='google'){await gis(p,'consent');sync();return}
+ const v=b64(crypto.getRandomValues(new Uint8Array(32))),c=b64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)))),s=uid(),o=OA[p];
+ ls.s('qn.auth',JSON.stringify({p,v,s}));
+ const u=new URLSearchParams({client_id:CFG[p],response_type:'code',redirect_uri:REDIR,code_challenge:c,code_challenge_method:'S256',state:s,...o.extra});if(o.scope)u.set('scope',o.scope);
+ location.href=o.auth+'?'+u}
+async function tokenReq(p,body){
+ const r=await fetch(OA[p].tok,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:CFG[p],...body})});
+ const j=await r.json();if(!r.ok)throw new Error(j.error_description||j.error||'auth failed');
+ const t=T()||{};ls.s(TK,JSON.stringify({p,access:j.access_token,refresh:j.refresh_token||t.refresh,exp:Date.now()+(j.expires_in||3600)*1000}))}
+function gis(p,prompt){return new Promise((res,rej)=>{
+ if(!window.google||!google.accounts){return rej(new Error('Google script not loaded (offline?)'))}
+ google.accounts.oauth2.initTokenClient({client_id:CFG.google,scope:'https://www.googleapis.com/auth/drive.appdata',prompt,
+  callback:r=>{if(r.error)return rej(new Error(r.error));ls.s(TK,JSON.stringify({p:'google',access:r.access_token,exp:Date.now()+(r.expires_in||3600)*1000}));res()},
+  error_callback:e=>rej(new Error(e.type||'google auth'))}).requestAccessToken()})}
+async function token(){const t=T();if(!t)throw new Error('Not connected');if(t.exp>Date.now()+60000)return t.access;
+ if(t.p==='google'){await gis('google','');return T().access}
+ if(!t.refresh)throw new Error('Session expired, reconnect');
+ await tokenReq(t.p,{grant_type:'refresh_token',refresh_token:t.refresh});return T().access}
+async function chk(r){if(!r.ok&&r.status!==404&&r.status!==409)throw new Error('HTTP '+r.status);return r}
+const FN='quick-notes.json',remote={
+ async dropbox(a,put){
+  if(put===undefined){const r=await chk(await fetch('https://content.dropboxapi.com/2/files/download',{method:'POST',headers:{Authorization:'Bearer '+a,'Dropbox-API-Arg':JSON.stringify({path:'/'+FN})}}));return r.ok?r.text():null}
+  await chk(await fetch('https://content.dropboxapi.com/2/files/upload',{method:'POST',headers:{Authorization:'Bearer '+a,'Dropbox-API-Arg':JSON.stringify({path:'/'+FN,mode:'overwrite',mute:true}),'Content-Type':'application/octet-stream'},body:put}))},
+ async onedrive(a,put){const u='https://graph.microsoft.com/v1.0/me/drive/special/approot:/'+FN+':/content',h={Authorization:'Bearer '+a};
+  if(put===undefined){const r=await chk(await fetch(u,{headers:h}));return r.ok?r.text():null}
+  await chk(await fetch(u,{method:'PUT',headers:{...h,'Content-Type':'application/json'},body:put}))},
+ async google(a,put){const h={Authorization:'Bearer '+a},A='https://www.googleapis.com/';
+  const f=await chk(await fetch(A+'drive/v3/files?spaces=appDataFolder&fields=files(id)&q='+encodeURIComponent("name='"+FN+"'"),{headers:h}));const id=((await f.json()).files||[])[0]?.id;
+  if(put===undefined){if(!id)return null;const r=await chk(await fetch(A+'drive/v3/files/'+id+'?alt=media',{headers:h}));return r.text()}
+  if(id)return void await chk(await fetch(A+'upload/drive/v3/files/'+id+'?uploadType=media',{method:'PATCH',headers:{...h,'Content-Type':'application/json'},body:put}));
+  const bd='qnb',body='--'+bd+'\r\nContent-Type: application/json\r\n\r\n'+JSON.stringify({name:FN,parents:['appDataFolder']})+'\r\n--'+bd+'\r\nContent-Type: application/json\r\n\r\n'+put+'\r\n--'+bd+'--';
+  await chk(await fetch(A+'upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{...h,'Content-Type':'multipart/related; boundary='+bd},body}))}};
+function merge(inc){let ch=false;(inc||[]).forEach(n=>{if(!n||typeof n.id!=='string'||typeof n.updated!=='number')return;
+ const e=notes.find(x=>x.id===n.id),r={id:n.id,body:String(n.body||''),updated:n.updated,deleted:!!n.deleted};
+ if(!e){notes.push(r);ch=true}else if(n.updated>e.updated){Object.assign(e,r);ch=true}});return ch}
+function msg(t){$('sy').textContent=t}
+async function sync(){const t=T();if(!t||busy||!navigator.onLine)return;busy=true;msg('Syncing…');
+ try{const a=await token(),txt=await remote[t.p](a);let up=!txt;
+  if(txt){const j=JSON.parse(txt);if(merge(j.notes)){save();if(!cur)render()}
+   up=JSON.stringify(j.notes.map(n=>n.id+n.updated).sort())!==JSON.stringify(notes.map(n=>n.id+n.updated).sort())}
+  if(up)await remote[t.p](a,JSON.stringify({app:'quick-notes',notes}));
+  msg('Synced '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))}
+ catch(e){msg('Sync failed');console.error(e);$('info').textContent='Last error: '+e.message}
+ busy=false}
+function queueSync(){if(!T())return;clearTimeout(st);st=setTimeout(sync,3000)}
+function menu(){const t=T();$('pb').textContent='';
+ const ids=Object.keys(CFG).filter(k=>CFG[k]);
+ $('info').textContent=t?'Connected to '+({dropbox:'Dropbox',onedrive:'OneDrive',google:'Google Drive'})[t.p]+'. Notes sync automatically.':ids.length?'Connect a cloud account to sync your notes across devices.':'No cloud is set up yet. Add a client ID in index.html (see README.md).';
+ if(!t)ids.forEach(k=>{const b=document.createElement('button');b.className='pr';b.textContent='Connect '+({dropbox:'Dropbox',onedrive:'OneDrive',google:'Google Drive'})[k];b.onclick=()=>login(k).catch(e=>$('info').textContent=e.message);$('pb').appendChild(b)});
+ $('now').style.display=$('out').style.display=t?'block':'none';$('mn').classList.add('o')}
+$('cl').onclick=menu;$('x').onclick=()=>$('mn').classList.remove('o');
+$('now').onclick=async()=>{await sync();$('mn').classList.remove('o')};
+$('out').onclick=()=>{ls.d(TK);msg('');$('mn').classList.remove('o')};
+(async()=>{const p=new URLSearchParams(location.search),c=p.get('code');
+ if(c){const a=JSON.parse(ls.g('qn.auth')||'null');history.replaceState(null,'',REDIR);
+  if(a&&a.s===p.get('state')){try{await tokenReq(a.p,{grant_type:'authorization_code',code:c,redirect_uri:REDIR,code_verifier:a.v})}catch(e){msg('Connect failed: '+e.message)}ls.d('qn.auth')}}
+ render();sync();
+ if(CFG.google){const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;document.head.appendChild(s)}
+ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})})();
+</script></body></html>
